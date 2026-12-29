@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>카메라 클래스카드</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.6 system-ui,sans-serif;max-width:460px;margin:auto;padding:20px}
+textarea,button{box-sizing:border-box;width:100%;font:inherit;padding:12px}
+textarea{height:130px}
+#box{position:relative;margin-top:12px}
+video{width:100%;display:block}
+#guide{position:absolute;left:10%;top:35%;width:80%;height:30%;border:3px solid #4a6cf7}
+#word{font-size:2rem;font-weight:800;text-align:center}
+#mean{font-size:1.4rem;text-align:center}
+</style></head><body>
+<h1>카메라 클래스카드</h1>
+<p>한 줄에 하나씩 “단어 = 뜻”</p>
+<textarea id="cards">apple = 사과
+library = 도서관
+future = 미래</textarea>
+<button id="start">카메라 시작</button>
+<div id="box"><video id="vid" playsinline muted></video><div id="guide"></div></div>
+<div id="word">?</div><div id="mean">네모 칸에 단어를 맞춰 주세요</div>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+try{$('cards').value=localStorage.getItem('cards')||$('cards').value}catch(e){}
+$('cards').oninput=()=>{try{localStorage.setItem('cards',$('cards').value)}catch(e){}};
+
+$('start').onclick=async()=>{
+  $('start').disabled=true;
+  try{
+    $('mean').textContent='준비 중…';
+    const v=$('vid');
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    await v.play();
+    const worker=await Tesseract.createWorker('eng');
+    $('mean').textContent='네모 칸에 단어를 맞춰 주세요';
+    const c=document.createElement('canvas');
+    async function scan(){
+      const w=v.videoWidth,h=v.videoHeight;
+      c.width=w*0.8;c.height=h*0.3;
+      c.getContext('2d').drawImage(v,w*0.1,h*0.35,c.width,c.height,0,0,c.width,c.height);
+      const {data}=await worker.recognize(c);
+      const read=(data.text.toLowerCase().match(/[a-z]+/g)||[]);
+      const hit=$('cards').value.split('\n').map(l=>l.split('=').map(x=>x.trim()))
+        .find(([en,ko])=>ko&&read.includes(en.toLowerCase()));
+      if(hit){$('word').textContent=hit[0];$('mean').textContent=hit[1]}
+      setTimeout(scan,500);
+    }
+    scan();
+  }catch(e){
+    $('mean').textContent='시작하지 못했어요: '+e.message;
+    $('start').disabled=false;
+  }
+};
+</script></body></html>
