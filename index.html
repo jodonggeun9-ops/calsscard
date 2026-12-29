@@ -21,6 +21,7 @@ future = 미래</textarea>
 <button id="start">카메라 시작</button>
 <div id="box"><video id="vid" playsinline muted></video><div id="guide"></div></div>
 <div id="word">?</div><div id="mean">네모 칸에 단어를 맞춰 주세요</div>
+<p id="debug">버전 3</p>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -32,7 +33,7 @@ $('start').onclick=async()=>{
   try{
     $('mean').textContent='준비 중…';
     const v=$('vid');
-    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
     await v.play();
     const worker=await Tesseract.createWorker('eng');
     $('mean').textContent='네모 칸에 단어를 맞춰 주세요';
@@ -45,8 +46,9 @@ $('start').onclick=async()=>{
       const {data}=await worker.recognize(c);
       const top=(data.words||[])
         .map(x=>({t:x.text.toLowerCase().replace(/[^a-z]/g,''),h:x.bbox.y1-x.bbox.y0,c:x.confidence}))
-        .filter(x=>x.t.length>2&&x.c>60)
+        .filter(x=>x.t.length>2&&x.c>40)
         .sort((p,q)=>q.h-p.h)[0];
+      $('debug').textContent='읽은 글자: '+(data.text.trim().slice(0,80)||'없음');
       if(top&&top.t!==last){
         const word=top.t;
         $('word').textContent=word;$('mean').textContent='뜻 찾는 중…';
