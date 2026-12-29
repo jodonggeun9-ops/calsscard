@@ -1,78 +1,88 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>카메라 클래스카드</title>
+<title>사진 단어장</title>
 <style>
 :root{color-scheme:light dark}
 body{font:16px/1.6 system-ui,sans-serif;max-width:460px;margin:auto;padding:20px}
-textarea,button{box-sizing:border-box;width:100%;font:inherit;padding:12px}
-textarea{height:130px}
-#box{position:relative;margin-top:12px}
-video{width:100%;display:block}
-#guide{position:absolute;left:10%;top:35%;width:80%;height:30%;border:3px solid #4a6cf7}
-#word{font-size:2rem;font-weight:800;text-align:center}
-#mean{font-size:1.4rem;text-align:center}
+textarea,input{box-sizing:border-box;width:100%;font:inherit;padding:12px}
+textarea{height:220px}
+#out{font-size:1.4rem;font-weight:700;white-space:pre-line}
 </style></head><body>
-<h1>카메라 클래스카드</h1>
-<p>뜻은 인터넷에서 찾아요. 원하는 뜻이 있으면 “단어 = 뜻”으로 적어 두세요</p>
-<textarea id="cards">apple = 사과
-library = 도서관
-future = 미래</textarea>
-<button id="start">카메라 시작</button>
-<div id="box"><video id="vid" playsinline muted></video><div id="guide"></div></div>
-<div id="word">?</div><div id="mean">네모 칸에 단어를 맞춰 주세요</div>
-<p id="debug">버전 3</p>
+<h1>사진 단어장</h1>
+<h2>1. 단어장 사진 올리기</h2>
+<input id="list" type="file" accept="image/*" multiple>
+<p id="status">버전 5</p>
+<textarea id="cards" placeholder="rational = 이성적인, 합리적인"></textarea>
+<p>잘못 읽은 곳은 직접 고쳐 주세요.</p>
+<h2>2. 뜻 찾기</h2>
+<input id="q" placeholder="영어 단어 입력" autocapitalize="off">
+<button id="start" style="width:100%;font:inherit;padding:12px;margin-top:12px">실시간 카메라 시작</button>
+<video id="vid" playsinline muted style="width:100%"></video>
+<p>실시간이 안 되면 한 장 찍기</p>
+<input id="one" type="file" accept="image/*" capture="environment">
+<p id="out"></p>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-try{$('cards').value=localStorage.getItem('cards')||$('cards').value}catch(e){}
-$('cards').oninput=()=>{try{localStorage.setItem('cards',$('cards').value)}catch(e){}};
-
+const save=()=>{try{localStorage.setItem('photoCards',$('cards').value)}catch(e){}};
+try{$('cards').value=localStorage.getItem('photoCards')||''}catch(e){}
+$('cards').oninput=save;
+const list=()=>$('cards').value.split('\n').map(l=>l.split('=').map(x=>x.trim())).filter(a=>a[0]&&a[1]);
+const flat=t=>t.toLowerCase().replace(/[^a-z가-힣]/g,'');
+function find(text){
+  const words=text.toLowerCase().match(/[a-z]+/g)||[],all=flat(text);
+  const hits=list().filter(([en,ko])=>words.includes(en.toLowerCase())||
+    ko.split(/[,;]/).map(flat).some(k=>k.length>1&&all.includes(k)));
+  if(hits.length)$('out').textContent=hits.map(([a,b])=>a+' : '+b).join('\n');
+  return hits.length;
+}
+const type=()=>{if(!find($('q').value))$('out').textContent='저장한 단어에 없어요'};
+$('q').oninput=type;
+$('q').placeholder='영어 또는 뜻 입력';
 $('start').onclick=async()=>{
   $('start').disabled=true;
   try{
-    $('mean').textContent='준비 중…';
+    $('out').textContent='준비 중…';
     const v=$('vid');
-    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920}}});
     await v.play();
-    const worker=await Tesseract.createWorker('eng');
-    $('mean').textContent='네모 칸에 단어를 맞춰 주세요';
-    const c=document.createElement('canvas');
-    let last='';const cache={};
-    async function scan(){
-      const w=v.videoWidth,h=v.videoHeight;
-      c.width=w*0.8;c.height=h*0.3;
-      c.getContext('2d').drawImage(v,w*0.1,h*0.35,c.width,c.height,0,0,c.width,c.height);
-      const {data}=await worker.recognize(c);
-      const top=(data.words||[])
-        .map(x=>({t:x.text.toLowerCase().replace(/[^a-z]/g,''),h:x.bbox.y1-x.bbox.y0,c:x.confidence}))
-        .filter(x=>x.t.length>2&&x.c>40)
-        .sort((p,q)=>q.h-p.h)[0];
-      $('debug').textContent='읽은 글자: '+(data.text.trim().slice(0,80)||'없음');
-      if(top&&top.t!==last){
-        const word=top.t;
-        $('word').textContent=word;$('mean').textContent='뜻 찾는 중…';
-        const mine=$('cards').value.split('\n').map(l=>l.split('=').map(x=>x.trim()))
-          .find(([en,ko])=>ko&&en.toLowerCase()===word);
-        try{
-          if(!cache[word]){
-            if(mine)cache[word]=mine[1];
-            else{
-              const r=await fetch('https://api.mymemory.translated.net/get?langpair=en|ko&q='+word);
-              const j=await r.json();
-              if(j.responseStatus!=200)throw new Error();
-              cache[word]=j.responseData.translatedText;
-            }
-          }
-          $('mean').textContent=cache[word];last=word;
-        }catch(e){$('mean').textContent='뜻을 가져오지 못했어요'}
-      }
+    const w=await Tesseract.createWorker('eng+kor'),c=document.createElement('canvas');
+    $('out').textContent='단어를 비춰 주세요';
+    (async function scan(){
+      c.width=v.videoWidth;c.height=v.videoHeight;
+      c.getContext('2d').drawImage(v,0,0);
+      find((await w.recognize(c)).data.text);
       setTimeout(scan,500);
+    })();
+  }catch(e){$('out').textContent='카메라를 켜지 못했어요: '+e.name;$('start').disabled=false}
+};
+async function ocr(file,lang){
+  const w=await Tesseract.createWorker(lang);
+  try{return (await w.recognize(file)).data.text}finally{await w.terminate()}
+}
+$('list').onchange=async e=>{
+  let added=0;
+  try{
+    for(const f of e.target.files){
+      $('status').textContent='읽는 중… (처음에는 1분 넘게 걸릴 수 있어요)';
+      for(const line of (await ocr(f,'eng+kor')).split('\n')){
+        const m=line.match(/([A-Za-z]{3,})[^가-힣]*([가-힣].*)/);
+        if(m&&!list().some(c=>c[0]===m[1].toLowerCase())){
+          const mean=m[2].replace(/\s*\(.*$/,'').trim();
+          $('cards').value+=m[1].toLowerCase()+' = '+mean+'\n';added++;
+        }
+      }
     }
-    scan();
-  }catch(e){
-    $('mean').textContent='시작하지 못했어요: '+e.message;
-    $('start').disabled=false;
-  }
+    save();$('status').textContent=added+'개를 읽었어요. 아래에서 확인해 주세요';
+  }catch(err){$('status').textContent='사진을 읽지 못했어요. 인터넷을 확인해 주세요'}
+  e.target.value='';
+};
+$('one').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('out').textContent='읽는 중…';
+  try{if(!find(await ocr(f,'eng+kor')))$('out').textContent='저장한 단어에 없어요'}
+  catch(err){$('out').textContent='사진을 읽지 못했어요'}
+  e.target.value='';
 };
 </script></body></html>
